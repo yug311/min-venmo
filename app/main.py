@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.db import pool
@@ -103,3 +103,41 @@ def create_transfer(body: TransferRequest, idempotency_key: IdempotencyKey):
     return run_transfer(
         body.from_account_id, body.to_account_id, body.amount_cents, idempotency_key
     )
+
+
+@app.get("/accounts/{account_id}/transactions")
+def list_transactions(
+    account_id: int,
+    limit: int = Query(20, ge=1, le=100),
+    before_id: int | None = None,
+):
+    with pool.connection() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM accounts WHERE id = %s AND NOT is_system",
+            (account_id,),
+        ).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Account not found")
+
+        # Ask for one extra row, so we know whether there is a next page.
+        rows = conn.execute(
+            "SELECT id, transfer_id, amount_cents, created_at FROM ledger_entries "
+            "WHERE account_id = %s AND (%s::bigint IS NULL OR id < %s) "
+            "ORDER BY id DESC LIMIT %s",
+            (account_id, before_id, before_id, limit + 1),
+        ).fetchall()
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    return {
+        "items": [
+            {
+                "id": r[0],
+                "transfer_id": r[1],
+                "amount_cents": r[2],
+                "created_at": r[3],
+            }
+            for r in rows
+        ],
+        "next_before_id": rows[-1][0] if has_more else None,
+    }
