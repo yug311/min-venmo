@@ -7,11 +7,13 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql://venmo:venmo@localhost:5432/venmo"
 )
 
+POOL_MAX_SIZE = int(os.getenv("POOL_MAX_SIZE", "10"))
+
 # open=False means we start it manually when the app starts.
 pool = ConnectionPool(
     DATABASE_URL,
     min_size=1,
-    max_size=10,
+    max_size=POOL_MAX_SIZE,
     open=False,
     # Test a connection before handing it out, and replace it if it died.
     check=ConnectionPool.check_connection,

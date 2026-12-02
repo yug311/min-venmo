@@ -26,3 +26,24 @@ Table: about 42,000 ledger rows. Account 37 has about 2,000 entries.
 | Keyset (`id < X LIMIT 20`) | 20 | 0.059 ms |
 
 Offset work grows with page depth; keyset work stays constant.
+
+
+
+
+## Connection pool size
+
+Same test, only `POOL_MAX_SIZE` changed. Identical runs vary by about 15%, so I ran each
+config 3-4 times and compare medians and ranges.
+
+| Pool size | Transfers/s per run | Median | p99 per run |
+|---|---|---|---|
+| 5 | 776, 782, 671 | ~776 | 48, 43, 66ms |
+| 10 (default) | 702, 799, 667, 652 | ~685 | 78, 48, 87, 90ms |
+| 20 | 622, 533, 574 | ~574 | 154, 245, 178ms |
+
+Findings:
+- Pool 20 was clearly worse: about 16% lower throughput and 2-3x the p99 of the default.
+- Pool 5 vs 10 is within run-to-run noise, so I kept the default of 10.
+- Likely cause (not measured): with 20 users on 20 accounts, a larger pool lets more
+  transactions pile up on the same row locks.
+- Limits: one uvicorn process, Postgres in Docker on a Mac, runs were sequential.
