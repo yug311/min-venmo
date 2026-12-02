@@ -4,6 +4,8 @@ from fastapi import FastAPI
 
 from app.db import pool
 
+from pydantic import BaseModel, Field
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -21,3 +23,17 @@ def health():
     with pool.connection() as conn:
         conn.execute("SELECT 1")
     return {"status": "ok"}
+
+class AccountCreate(BaseModel):
+    owner_name: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/accounts", status_code=201)
+def create_account(body: AccountCreate):
+    with pool.connection() as conn:
+        row = conn.execute(
+            "INSERT INTO accounts (owner_name) VALUES (%s) "
+            "RETURNING id, owner_name, balance_cents",
+            (body.owner_name,),
+        ).fetchone()
+    return {"id": row[0], "owner_name": row[1], "balance_cents": row[2]}
