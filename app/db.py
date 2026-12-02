@@ -8,4 +8,14 @@ DATABASE_URL = os.getenv(
 )
 
 # open=False means we start it manually when the app starts.
-pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=10, open=False)
+pool = ConnectionPool(
+    DATABASE_URL,
+    min_size=1,
+    max_size=10,
+    open=False,
+    # Test a connection before handing it out, and replace it if it died.
+    check=ConnectionPool.check_connection,
+    # Don't use server-side prepared statements, so it also works if the
+    # connection string goes through a connection pooler (PgBouncer).
+    kwargs={"prepare_threshold": None},
+)
