@@ -4,6 +4,8 @@ from psycopg.types.json import Jsonb
 
 from app.db import pool
 
+SYSTEM_ACCOUNT_ID = 1
+
 
 class AccountNotFound(Exception):
     pass
