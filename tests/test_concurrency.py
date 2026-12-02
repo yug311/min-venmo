@@ -58,3 +58,30 @@ def test_concurrent_transfers_never_overdraw():
     assert get_balance(b) == 9_900
     assert ledger_sum(a) == get_balance(a)      # ledger matches cached balance
     assert ledger_sum(b) == get_balance(b)
+
+
+def count_transfers_with_key(key: str) -> int:
+    with pool.connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM transfers WHERE idempotency_key = %s", (key,)
+        ).fetchone()[0]
+
+
+def test_same_idempotency_key_sent_at_once_moves_money_once():
+    a = make_account("A")
+    b = make_account("B")
+    transfer(SYSTEM_ACCOUNT_ID, a, 10_000, str(uuid.uuid4()))  # A starts with $100.00
+
+    key = str(uuid.uuid4())  # ONE key, shared by every request
+
+    def attempt(_):
+        return transfer(a, b, 300, key)
+
+    # 20 identical requests (same key, same data) at the same moment.
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        results = list(ex.map(attempt, range(20)))
+
+    assert all(r == results[0] for r in results)  # everyone got the same answer
+    assert count_transfers_with_key(key) == 1     # only one transfer was created
+    assert get_balance(a) == 9_700                # only $3.00 left A, not $60.00
+    assert get_balance(b) == 300
