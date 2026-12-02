@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from app.db import pool
 
@@ -36,4 +36,17 @@ def create_account(body: AccountCreate):
             "RETURNING id, owner_name, balance_cents",
             (body.owner_name,),
         ).fetchone()
+    return {"id": row[0], "owner_name": row[1], "balance_cents": row[2]}
+
+
+@app.get("/accounts/{account_id}")
+def get_account(account_id: int):
+    with pool.connection() as conn:
+        row = conn.execute(
+            "SELECT id, owner_name, balance_cents FROM accounts "
+            "WHERE id = %s AND NOT is_system",
+            (account_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Account not found")
     return {"id": row[0], "owner_name": row[1], "balance_cents": row[2]}
