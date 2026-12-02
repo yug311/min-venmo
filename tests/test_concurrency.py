@@ -1,17 +1,8 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-import pytest
-
 from app.db import pool
 from app.transfers import SYSTEM_ACCOUNT_ID, InsufficientFunds, transfer
-
-
-@pytest.fixture(scope="module", autouse=True)
-def open_pool():
-    pool.open()
-    yield
-    pool.close()
 
 
 def make_account(name: str) -> int:
