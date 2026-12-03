@@ -70,10 +70,39 @@ curl "$URL/accounts/ALICE_ID/transactions?limit=10"
 
 ## Tests
 
-- **Concurrency:** 50 simultaneous transfers from an account that can only afford 33 of them. Exactly 33 succeed, 17 are rejected, and the balance never goes negative.
+All tests run in CI against a real PostgreSQL (and Redis) on every push.
+
+- **Concurrency:** 50 simultaneous transfers from an account that can only afford 33 of them. Exactly 33 succeed, 17 are rejected, and the balance never goes negative. I also removed the lock on purpose to confirm the test fails without it.
 - **Idempotency:** 20 simultaneous requests with the same key create exactly one transfer.
-- I also removed the lock on purpose to confirm the concurrency test fails without it.
-- CI runs all tests against a real PostgreSQL on every push.
+- **Failure:** 200 transfers run while a background thread keeps terminating database connections, some mid-transaction. Workers retry with the same idempotency key. Afterwards there are exactly 200 transfers, the balances are exact, and the reconciliation check passes. (This simulates dropped connections, not a full database crash.)
+- **Reconciliation:** the check passes on clean data and flags a deliberately corrupted balance.
+- **Rate limiting:** blocking after the limit, separate counters per account, disabled when set to 0, and fail-open when Redis is down.
+
+## Reconciliation
+
+`python -m app.reconcile` audits the database: every account's cached balance must equal the sum of its ledger entries, every transfer must have exactly two entries that cancel out, and the whole ledger must sum to zero. It exits with an error if anything is off. It reported a consistent ledger after each load test run.
+
+## Performance
+
+Load test with k6 (`loadtest/transfers.js`): 20 concurrent users, 30 seconds, random transfers between 20 accounts. Local Mac, one uvicorn process, Postgres in Docker.
+
+- Baseline: median of about 685 transfers/s, median p99 about 82ms, 0 failed requests.
+- Identical runs varied by about 15%, so I compared configurations by medians over 3-4 runs.
+- A connection pool of 20 was clearly worse than the default of 10 (about 16% lower throughput, 2-3x the p99). A pool of 5 was within noise of 10, so I kept 10.
+- With `EXPLAIN ANALYZE`, a deep page (position 1,500) read 1,520 rows with offset pagination and 20 rows with keyset pagination.
+
+Full tables and caveats: [loadtest/RESULTS.md](loadtest/RESULTS.md)
+
+## Rate limiting
+
+Optional, per sending account, using a Redis counter per minute. Set `RATE_LIMIT_PER_MIN` (and `REDIS_URL`) to enable it. It is **off by default and off in the live demo**. If Redis is unreachable it fails open, so a Redis outage can't stop payments.
+
+## Known limitations
+
+- Free-tier hosting: the demo sleeps when idle, and the database can pause after inactivity.
+- A retried request (same idempotency key) still counts against the rate limit.
+- Migrations are plain SQL files applied by hand, with no migration tool tracking them.
+- No authentication: it's a simulation.
 
 ## Run locally
 
@@ -91,4 +120,4 @@ Then open http://127.0.0.1:8000/docs. Run the tests with `python -m pytest -v`.
 
 ## Tech
 
-Python, FastAPI, PostgreSQL (psycopg, raw SQL for the critical queries), Docker, GitHub Actions. Deployed on Render with a Neon database.
+Python, FastAPI, PostgreSQL (psycopg, raw SQL for the critical queries), Redis, Docker, GitHub Actions, k6. Deployed on Render with a Neon database.
