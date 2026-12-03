@@ -70,6 +70,8 @@ def test_killed_connections_never_lose_or_duplicate_money():
         stop.set()
         chaos_thread.join()
 
+    pool.check()
+
     assert sum(kills) > 0                       # chaos really did kill connections
     assert len({r["transfer_id"] for r in results}) == 200  # 200 distinct payments
     assert count_transfers(a) == 200            # none lost, none duplicated

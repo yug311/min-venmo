@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.ratelimit import allow
 from app.db import pool
 from app.transfers import (
     SYSTEM_ACCOUNT_ID,
@@ -95,11 +96,20 @@ def deposit(body: DepositRequest, idempotency_key: IdempotencyKey):
 
 @app.post("/transfers", status_code=201)
 def create_transfer(body: TransferRequest, idempotency_key: IdempotencyKey):
-    # Block the SYSTEM account here. Otherwise anyone could print money from it.
+    # Block the SYSTEM account here.
     if SYSTEM_ACCOUNT_ID in (body.from_account_id, body.to_account_id):
         raise HTTPException(status_code=404, detail="Account not found")
+
     if body.from_account_id == body.to_account_id:
         raise HTTPException(status_code=400, detail="Cannot transfer to the same account")
+
+    # Check rate limit for the sending account.
+    if not allow(body.from_account_id):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many transfer requests. Try again later."
+        )
+
     return run_transfer(
         body.from_account_id, body.to_account_id, body.amount_cents, idempotency_key
     )
